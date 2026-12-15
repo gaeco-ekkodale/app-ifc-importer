@@ -1,0 +1,121 @@
+# Copyright (c) 2025 Ekkodale GmbH. All rights reserved.
+#
+# This file is part of the gaeco platform system.
+#
+# Use of this file is governed by the terms of the license
+# in LICENSE.md at the root of this repository.
+# Unauthorized copying, modification, distribution, or use of this file,
+# via any medium, is strictly prohibited except as expressly permitted
+# under that license.
+
+services:
+  # --------------------------------------------------------------------------
+  # PostgreSQL: the uploads and the GUIDs of their elements, the state of the
+  # use cases the building list is derived from, and the read positions.
+  # --------------------------------------------------------------------------
+  ifc-importer-postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ifc-uploader-db
+      POSTGRES_USER: ifcuploader
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      # Long "type: bind" form so `docker compose config --no-path-resolution` keeps
+      # the ${VOLUME_BASE_PATH} source intact (short form gets mis-typed as a volume).
+      - type: bind
+        source: ${VOLUME_BASE_PATH}/ifcuploader/postgres/
+        # PG18 keeps its data in a major-versioned subdirectory (/var/lib/postgresql/18/docker),
+        # so the mount covers the parent rather than .../data.
+        target: /var/lib/postgresql
+    networks:
+      - internal
+    healthcheck:
+      # Every check starts a process in the container: often while starting, rarely once healthy.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-d", "ifc-uploader-db", "-U", "ifcuploader"]
+      interval: 5m
+      timeout: 5s
+      retries: 3
+      start_period: 5m
+      start_interval: 2s
+
+  ifc-importer-server:
+    image: ${IMAGE_BASE_PATH}/ifc-importer-server:${IFC_UPLOADER_SERVER_TAG}
+    restart: unless-stopped
+    environment:
+      # S3 object storage (SeaweedFS): the address includes the scheme
+      S3_ADDRESS: ${S3_ADDRESS}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      # Kafka: the broker and the token endpoint. The service logs in with KEYCLOAK_CLIENT_ID and
+      # KEYCLOAK_CLIENT_SECRET (the client app-ifc-importer; the platform host creates it with this secret,
+      # label app.client.secret). Topics, consumer groups and tuning are fixed in the service.
+      KEYCLOAK_CLIENT_ID: app-ifc-importer
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      KAFKA_ADDRESS: ${KAFKA_ADDRESS}
+      KAFKA_TOKEN_ENDPOINT: ${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
+      # Keycloak: the realm whose tokens (audience app-ifc-importer) guard the API
+      KEYCLOAK_SERVER_URL: https://${KEYCLOAK_SERVER_HOSTNAME}
+      KEYCLOAK_AUTHORITY: https://${KEYCLOAK_SERVER_HOSTNAME}/realms/${KEYCLOAK_REALM}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM}
+      # Database
+      DB_HOST: ifc-importer-postgres
+      DB_NAME: ifc-uploader-db
+      DB_USER: ifcuploader
+      DB_PASSWORD: ${DB_PASSWORD}
+      # What a building, a portfolio and the model's attachment are called in the model: defaults
+      # in the service (src/state_reader.py, src/building_attachment.py).
+      ENVIRONMENT: Production
+    networks:
+      - internal
+      - gaeco-network
+      - traefik-proxy
+    depends_on:
+      ifc-importer-postgres:
+        condition: service_healthy
+    labels:
+      # The client app-ifc-importer with Kafka access and its inbox to the event router. Its own topics
+      # are ekkodale.gaeco.app-ifc-importer.*: it publishes ekkodale.gaeco.app-ifc-importer.public.files.
+      # List form: Compose substitutes variables in values only, not in map keys.
+      - "app.client=app-ifc-importer"
+      - "app.client.secret=${KEYCLOAK_CLIENT_SECRET}"
+      - "app.client.kafka=true"
+      - "app.client.inbox=true"
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-proxy"
+      - "traefik.http.routers.${STACK_NAME}-server.rule=Host(`ifc-importer.api.${DOMAIN}`)"
+      - "traefik.http.routers.${STACK_NAME}-server.entrypoints=https"
+      - "traefik.http.routers.${STACK_NAME}-server.tls.certresolver=letsencrypt"
+      - "traefik.http.services.${STACK_NAME}-server.loadbalancer.server.port=80"
+
+  ifc-importer-client:
+    image: ${IMAGE_BASE_PATH}/ifc-importer-client:${IFC_UPLOADER_CLIENT_TAG}
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: https://ifc-importer.api.${DOMAIN}
+      VITE_SERVER_SOCKET_URL: wss://ifc-importer.api.${DOMAIN}
+      VITE_MOUNT_PATH: ${MOUNT_ROUTE}
+    networks:
+      - gaeco-network
+    depends_on:
+      # The server has no healthcheck, so this is service_started.
+      ifc-importer-server:
+        condition: service_started
+    labels:
+      # The plugin app-ifc-importer/App, with a menu entry.
+      "app.client": "app-ifc-importer"
+      "app.mfe.displayName": "IFC Importer"
+      "app.mfe.description": "Validates IFC models against IDS and publishes them into the graph"
+      "app.mfe.iconPath": "/ifc.svg"
+      "app.mfe.entrypointPath": "/assets/remoteEntry.js"
+      "app.mfe.exposedModule": "App"
+      "app.mfe.route": "${MOUNT_ROUTE}"
+
+networks:
+  internal:
+  gaeco-network:
+    name: ${ENVIRONMENT_NETWORK}
+    external: true
+  traefik-proxy:
+    name: ${TRAEFIK_NETWORK}
+    external: true

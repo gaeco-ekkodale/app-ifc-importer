@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://standards.buildingsmart.org/IDS https://standards.buildingsmart.org/IDS/1.0/ids.xsd">
+  <ids:info>
+    <ids:title />
+    <ids:version>1.0</ids:version>
+  </ids:info>
+  <ids:specifications>
+
+    <!-- IfcSite must be part of IfcProject -->
+    <ids:specification ifcVersion="IFC4 IFC4X3_ADD2" name="IfcSite decomposes IfcProject" description="IfcSite must be spatially contained within an IfcProject.">
+      <ids:applicability minOccurs="1" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <ids:simpleValue>IFCSITE</ids:simpleValue>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:partOf cardinality="required" relation="IFCRELAGGREGATES">
+          <ids:entity>
+            <ids:name>
+              <ids:simpleValue>IFCPROJECT</ids:simpleValue>
+            </ids:name>
+          </ids:entity>
+        </ids:partOf>
+      </ids:requirements>
+    </ids:specification>
+
+    <!-- IfcBuilding must be part of IfcSite -->
+    <ids:specification ifcVersion="IFC4 IFC4X3_ADD2" name="IfcBuilding decomposes IfcSite" description="IfcBuilding must be spatially contained within an IfcSite.">
+      <ids:applicability minOccurs="1" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <ids:simpleValue>IFCBUILDING</ids:simpleValue>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:partOf cardinality="required" relation="IFCRELAGGREGATES">
+          <ids:entity>
+            <ids:name>
+              <ids:simpleValue>IFCSITE</ids:simpleValue>
+            </ids:name>
+          </ids:entity>
+        </ids:partOf>
+      </ids:requirements>
+    </ids:specification>
+
+    <!-- IfcBuildingStorey must be part of IfcBuilding -->
+    <ids:specification ifcVersion="IFC4 IFC4X3_ADD2" name="IfcBuildingStorey decomposes IfcBuilding" description="IfcBuildingStorey must be spatially contained within an IfcBuilding.">
+      <ids:applicability minOccurs="1" maxOccurs="unbounded">
+        <ids:entity>
+          <ids:name>
+            <ids:simpleValue>IFCBUILDINGSTOREY</ids:simpleValue>
+          </ids:name>
+        </ids:entity>
+      </ids:applicability>
+      <ids:requirements>
+        <ids:partOf cardinality="required" relation="IFCRELAGGREGATES">
+          <ids:entity>
+            <ids:name>
+              <ids:simpleValue>IFCBUILDING</ids:simpleValue>
+            </ids:name>
+          </ids:entity>
+        </ids:partOf>
+      </ids:requirements>
+    </ids:specification>
+
+  </ids:specifications>
+</ids:ids>

@@ -1,0 +1,31 @@
+# Copyright (c) 2025 Ekkodale GmbH. All rights reserved.
+#
+# This file is part of the gaeco platform system.
+#
+# Use of this file is governed by the terms of the license
+# in LICENSE.md at the root of this repository.
+# Unauthorized copying, modification, distribution, or use of this file,
+# via any medium, is strictly prohibited except as expressly permitted
+# under that license.
+
+packageId: app-ifc-importer
+version: 1.0.0
+name: IFC Importer
+description: "Gaeco IFC Importer - parses IFC (BIM model) files, extracts structured data and publishes it into the Gaeco ecosystem."
+dockerComposeFile: "docker-compose.yml"
+envSchemaFile: ".env.schema.yaml"
+iconFile: "ifc.svg"
+readmeFile: "README.md"
+documentationUrl: "https://github.com/gaeco-ekkodale/app-ifc-importer/tree/main/docs"
+repositoryUrl: "https://github.com/gaeco-ekkodale/app-ifc-importer"
+isPrivate: true
+packageFiles:
+  - name: gaeco/mont-ifcfile.ttl
+    description: "Ontology of the file reference every upload delivers: mont:IfcFileResource, mont:isAbout to the IfcProject."
+  - name: gaeco/mont-ifcfile.guideline
+    description: "Guideline of mont:IfcFileResource with the properties the IFC Importer writes."
+tags:
+  - gaeco
+  - ifc
+  - importer
+  - bim
