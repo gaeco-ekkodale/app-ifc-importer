@@ -1,7 +1,7 @@
 # IFC file topic
 
 The IFC Importer publishes where the file of every released IFC model is, for apps that need the
-geometry (IFClite, iLEEN, RoomBooking, BACtwin, bcfMaint). The graph carries the elements; this topic
+geometry (IFClite, RoomBooking, BACtwin, bcfMaint). The graph carries the elements; this topic
 carries the files.
 
 | | |

@@ -109,7 +109,7 @@ def relation(property_uri, subjects, objects) -> dict:
     return {"Subjects": subjects, "PropertyUri": property_uri, "Objects": objects}
 
 
-#: The relations of gaeco-ext's ifc4x3-gaeco-relations.ttl, cut down to the
+#: The relations of the gaeco repository's ifc4x3-gaeco-relations.ttl, cut down to the
 #: classes of the demo model.
 IFC_RELATIONS = [
     relation(

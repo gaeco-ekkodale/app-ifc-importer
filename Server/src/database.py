@@ -11,7 +11,6 @@
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.ext.asyncio  import async_sessionmaker
-from dotenv import load_dotenv
 from src.features.base import Base
 from src.features.project.models import ProjectORM
 # Imported for their side effect: a table is only created if its module has been
@@ -23,11 +22,7 @@ from src.features.projection import models as projection_models  # noqa: F401
 import os
 import logging
 
-# Load .env only in local development
-if os.getenv("ENV", "development") == "development":
-    load_dotenv("../../_docker/.env") # TODO: add path to load environment variables
-
-# Read from environment variables (or fallback to .env)
+# Connection settings from the environment.
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_NAME = os.getenv("DB_NAME", "ifc-uploader-db")
 DB_USER = os.getenv("DB_USER", "dummy")

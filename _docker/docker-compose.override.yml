@@ -9,8 +9,8 @@
 # under that license.
 
 # Local development: published host ports, http/localhost URLs and build-from-source.
-# `docker compose up` merges this file with docker-compose.yml, and the job package of
-# tools-app-registry merges both into the packaged -local variant. The package keeps the
+# `docker compose up` merges this file with docker-compose.yml, and the app package merges
+# both into its -local variant. The package keeps the
 # build: sections; harmless, because the orchestrator pulls the image first and only falls
 # back to build (which then no-ops on the missing context) if the pull fails.
 name: ifc-parser

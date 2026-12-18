@@ -52,6 +52,7 @@ from confluent_kafka.admin import AdminClient, ConfigResource, ResourceType
 from sqlalchemy import and_, bindparam, delete, func, or_, select, update
 
 from src import kafka_settings
+from src.kafka_log import KafkaConnectionLog
 from src.features.project.crud import delete_projects_of, replace_projects
 from src.features.project.schemas import ProjectCreate
 from src.features.projection.models import StateCheckpointORM, StateNodeORM, StateRelationORM
@@ -544,9 +545,11 @@ class GraphStateReader:
     async def watch(self) -> None:
         """Subscribe to the state topics; every assignment names the visible ones."""
         loop = asyncio.get_running_loop()
-        consumer = self._watcher_factory(watcher_config(self.kafka))
+        connection = KafkaConnectionLog(self.logger, self.kafka.group("state-topics"))
+        consumer = self._watcher_factory({**watcher_config(self.kafka), **connection.settings()})
 
         def on_assign(consumer, partitions):
+            connection.reachable()
             # Taken and paused at once: only the topic names are wanted, never the data.
             consumer.assign(partitions)
             consumer.pause(partitions)
@@ -591,12 +594,17 @@ class GraphStateReader:
         topic = state_topic(use_case_id)
         gone = []
 
+        connection = KafkaConnectionLog(self.logger, f"{self.kafka.group('state')} {use_case_id}")
+
         def on_error(error):
             if error.code() in GONE:
                 gone.append(error)  # a deleted topic is reported only here
+            else:
+                connection.on_error(error)
 
         consumer = self._consumer_factory({
             **kafka_settings.reader_config(self.kafka, "state", show_position=True),
+            **connection.settings(),
             "error_cb": on_error,
         })
         try:
@@ -606,6 +614,8 @@ class GraphStateReader:
 
             while not gone:
                 messages = await asyncio.to_thread(consumer.consume, self.BATCH_SIZE, 1.0)
+                if messages:
+                    connection.reachable()
                 for message in messages:
                     error = message.error()
                     if error is None:

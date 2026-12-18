@@ -18,7 +18,7 @@ the plugin "IFC Importer" in the shell.
 
 - The app `app-ifc-importer` (its Keycloak client), writing into `ekkodale.gaeco.graph.inbox.app-ifc-importer`.
 - The topic `ekkodale.gaeco.app-ifc-importer.public.files`: where the file of every published model is, for
-  IFClite, iLEEN, RoomBooking and other apps. Its format:
+  IFClite, RoomBooking and other apps. Its format:
   [docs/developer/06-ifc-file-topic.md](https://github.com/gaeco-ekkodale/app-ifc-importer/blob/main/docs/developer/06-ifc-file-topic.md).
 
 Documentation: https://github.com/gaeco-ekkodale/app-ifc-importer/tree/main/docs

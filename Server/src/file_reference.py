@@ -13,7 +13,7 @@
 ###############################################################################
 """The archived IFC file of an upload, as a node of the graph.
 
-Viewers (iLEEN, IFClite) start from the graph, not from the file topic: they need to
+Viewers (such as IFClite) start from the graph, not from the file topic: they need to
 find the file a model was published from next to the model itself. So every upload
 delivers one more node besides its elements - a ``mont:IfcFileResource`` naming the
 bucket, the object and the version of the archived file - with a ``mont:isAbout`` edge
@@ -50,12 +50,11 @@ IFC_MEDIA_TYPE = "application/x-step"
 SOURCE_FORMAT = "ifc"
 ELEMENT_KEY_SCHEME = "ifc-globalid"
 
-#: File extension the AdapterHost selects a viewer by (``FormatDetails``).
+#: File extension a viewer can be selected by (``FormatDetails``).
 FILE_EXTENSION = ".ifc"
 
-#: ``Link`` of a file reference: this prefix and the node's own id. The AdapterHost opens a
-#: resource only with a ``Link`` and hands the viewer the resource's properties, not its
-#: node id - so the id travels in the link.
+#: ``Link`` of a file reference: this prefix and the node's own id. A viewer that gets the
+#: resource's properties rather than its node id reads the id from the link.
 LINK_PREFIX = "urn:gaeco:file-reference:"
 
 
@@ -109,8 +108,8 @@ class FileReference:
 
         ``Name`` carries the file name: the InstanceService names a node by the
         property whose identifier ends with ``/Name``. ``Format``, ``FormatDetails`` and
-        ``Link`` are what the AdapterHost opens a digital resource with (it matches them
-        by local name); ``Link`` needs the platform id of the node, so it is only there
+        ``Link`` are what a viewer can open a digital resource with (matched by local
+        name); ``Link`` needs the platform id of the node, so it is only there
         once *node_id* is known.
         """
         values = {

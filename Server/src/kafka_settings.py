@@ -90,6 +90,9 @@ class KafkaSettings:
             "sasl.oauthbearer.client.secret": self.client_secret,
             "sasl.oauthbearer.token.endpoint.url": self.token_endpoint,
             "sasl.oauthbearer.scope": "kafka",
+            # On Linux librdkafka retries a broker whose name does not resolve after this time,
+            # without growing it; the default of 100 ms writes a line every 50 to 150 ms.
+            "reconnect.backoff.ms": 1000,
         }
 
 

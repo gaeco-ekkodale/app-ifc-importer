@@ -39,6 +39,7 @@ from urllib.parse import unquote
 from confluent_kafka import Consumer, KafkaError, KafkaException, OFFSET_BEGINNING, TopicPartition
 
 from src import kafka_settings
+from src.kafka_log import KafkaConnectionLog
 
 #: Errors of a topic that does not exist (yet).
 MISSING_TOPIC = (
@@ -73,6 +74,7 @@ class ReplayConsumer:
         self.kafka = kafka
         self.logger = logger
         self.catalog = catalog
+        self.connection = KafkaConnectionLog(logger, kafka.group(self.KIND))
         self.last_error: Optional[str] = None
 
     # -- what a subclass decides ---------------------------------------------
@@ -91,7 +93,7 @@ class ReplayConsumer:
     # -- the loop ------------------------------------------------------------
 
     def create_consumer(self) -> Consumer:
-        return Consumer(kafka_settings.reader_config(self.kafka, self.KIND))
+        return Consumer({**kafka_settings.reader_config(self.kafka, self.KIND), **self.connection.settings()})
 
     async def consume(self) -> None:
         """Read the topic until cancelled, restarting after failures."""
@@ -120,6 +122,8 @@ class ReplayConsumer:
             consumer.assign([TopicPartition(self.TOPIC, 0, OFFSET_BEGINNING)])
             while True:
                 messages = await asyncio.to_thread(consumer.consume, self.BATCH_SIZE, 1.0)
+                if messages:
+                    self.connection.reachable()
                 for message in messages:
                     self.handle_message(message)
         finally:

@@ -14,8 +14,8 @@
 """Keeps the published IFC model and tells the platform where it is.
 
 The graph carries the elements, their properties and relations - not their geometry.
-A consumer that needs the shapes (RoomBooking draws floor plans, IFClite and iLEEN
-show the model) reads the file itself. So once a publish went through, the file is
+A consumer that needs the shapes (RoomBooking draws floor plans, IFClite shows
+the model) reads the file itself. So once a publish went through, the file is
 copied to a bucket of its own and announced on this app's public topic
 :data:`TOPIC`, ``ekkodale.gaeco.app-ifc-importer.public.files``.
 
@@ -39,12 +39,13 @@ has nothing to deliver in between.
 import asyncio
 import json
 import logging
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
-from confluent_kafka import KafkaError, KafkaException
+from confluent_kafka import KafkaError, KafkaException, Producer
 from confluent_kafka.admin import AdminClient, AlterConfigOpType, ConfigEntry, ConfigResource, NewTopic, ResourceType
 
 from src.file_reference import IFC_MEDIA_TYPE
@@ -105,11 +106,22 @@ class IfcFileArchive:
     #: (it was in flight), so its object is kept - see IfcFileArchiveError.may_be_delivered.
     MESSAGE_TIMEOUT_MS = (FLUSH_TIMEOUT_S - 5) * 1000
 
-    def __init__(self, s3_client, bucket: str, producer, logger: logging.Logger, source: str = "app-ifc-importer"):
+    def __init__(
+        self,
+        s3_client,
+        bucket: str,
+        producer_factory: Callable[[], Producer],
+        logger: logging.Logger,
+        source: str = "app-ifc-importer",
+    ):
         self.s3 = s3_client
         self.bucket = bucket
-        self.producer = producer
         self.logger = logger
+        # Created on first use: an idempotent producer asks for its producer id right away,
+        # and a refusal (the app's ACLs are not granted yet at a first start) is fatal.
+        self._producer_factory = producer_factory
+        self._producer: Optional[Producer] = None
+        self._producer_lock = threading.Lock()
         #: ``ce_source``: the client id of this app.
         self.source = source
 
@@ -262,6 +274,39 @@ class IfcFileArchive:
         """Drop a stored version that is not going to be announced."""
         await self._remove_quietly([archived.object_key])
 
+    async def announce_latest(self, *, sleep=asyncio.sleep, **fields) -> bool:
+        """Announce the newest stored version of an upload, asking until the broker confirms.
+
+        What fails here is the broker or the storage, not one file (e.g. the app's ACLs,
+        granted by a user at any time), so there is no last attempt. Each attempt reads the
+        newest version again: a new version or a deletion may come in while it waits, and
+        must not be overwritten with the version read before.
+
+        Args:
+            fields: The keyword arguments of :meth:`announce`.
+
+        Returns:
+            ``False`` when no version of the upload is stored (any more).
+        """
+        pause = 1.0
+        while True:
+            try:
+                stored = await self.latest(
+                    import_source_id=fields["import_source_id"],
+                    use_case_id=fields["use_case_id"],
+                    building_node_id=fields["building_node_id"],
+                )
+                if stored is None:
+                    return False
+                await self.announce(stored, **fields)
+                return True
+            except Exception as error:  # noqa: BLE001 - broker or storage not reachable yet
+                self.logger.warning(
+                    "Could not announce %s again, trying again in %ss: %s", fields["file_name"], pause, error
+                )
+                await sleep(pause)
+                pause = min(pause * 2, 60.0)
+
     async def latest(
         self, *, import_source_id: str, use_case_id: str, building_node_id: str
     ) -> Optional[ArchivedFile]:
@@ -300,17 +345,23 @@ class IfcFileArchive:
     def _prefix(use_case_id: str, building_node_id: str, import_source_id: str) -> str:
         return f"{use_case_id}/{building_node_id}/{import_source_id}/"
 
+    def _ensure_producer(self) -> Producer:
+        with self._producer_lock:
+            if self._producer is None:
+                self._producer = self._producer_factory()
+            return self._producer
+
+    def _drop_producer(self, producer: Producer) -> None:
+        with self._producer_lock:
+            if self._producer is producer:
+                self._producer = None
+
     async def _send(self, ce_type: str, key: str, event: Optional[dict]) -> None:
-        """One message, or a tombstone when *event* is ``None``, confirmed by the broker."""
-        failures = []
-        timed_out = []
+        """One message, or a tombstone when *event* is ``None``, confirmed by the broker.
 
-        def on_delivery(error, _message):
-            if error is not None:
-                failures.append(str(error))
-                if error.code() == KafkaError._MSG_TIMED_OUT:
-                    timed_out.append(error)
-
+        A producer that failed fatally cannot send any more: it is dropped, and the message
+        goes once more through a new one.
+        """
         headers = [
             ("ce_specversion", b"1.0"),
             ("ce_type", ce_type.encode("utf-8")),
@@ -325,20 +376,52 @@ class IfcFileArchive:
             body = {name: item for name, item in event.items() if item is not None}
             value = json.dumps(body, ensure_ascii=False).encode("utf-8")
 
-        def send() -> int:
-            self.producer.produce(
-                self.TOPIC,
-                key=key.encode("utf-8"),
-                value=value,
-                headers=headers,
-                on_delivery=on_delivery,
-            )
-            return self.producer.flush(self.FLUSH_TIMEOUT_S)
+        for attempt in range(2):
+            failures = []
+            timed_out = []
+            fatal = []
 
-        try:
-            undelivered = await asyncio.to_thread(send)
-        except Exception as send_error:
-            raise IfcFileArchiveError(f"Could not announce {ce_type}: {send_error}") from send_error
+            def on_delivery(error, _message):
+                if error is not None:
+                    failures.append(str(error))
+                    if error.code() == KafkaError._MSG_TIMED_OUT:
+                        timed_out.append(error)
+                    if _is_fatal(error):
+                        fatal.append(error)
+
+            def send() -> int:
+                producer = self._ensure_producer()
+                try:
+                    producer.produce(
+                        self.TOPIC,
+                        key=key.encode("utf-8"),
+                        value=value,
+                        headers=headers,
+                        on_delivery=on_delivery,
+                    )
+                    undelivered = producer.flush(self.FLUSH_TIMEOUT_S)
+                except KafkaException as exception:
+                    if _is_fatal(exception.args[0]):
+                        self._drop_producer(producer)
+                    raise
+                if fatal:
+                    self._drop_producer(producer)
+                return undelivered
+
+            try:
+                undelivered = await asyncio.to_thread(send)
+            except KafkaException as send_error:
+                if _is_fatal(send_error.args[0]) and attempt == 0:
+                    self.logger.warning("The producer failed fatally, sending with a new one: %s", send_error)
+                    continue
+                raise IfcFileArchiveError(f"Could not announce {ce_type}: {send_error}") from send_error
+            except Exception as send_error:
+                raise IfcFileArchiveError(f"Could not announce {ce_type}: {send_error}") from send_error
+
+            if fatal and attempt == 0:
+                self.logger.warning("The producer failed fatally, sending with a new one: %s", fatal[0])
+                continue
+            break
 
         if failures or undelivered:
             raise IfcFileArchiveError(
@@ -370,6 +453,11 @@ class IfcFileArchive:
                 await asyncio.to_thread(lambda k=key: self.s3.delete_object(Bucket=self.bucket, Key=k))
             except Exception as removal_error:  # noqa: BLE001
                 self.logger.warning("Could not drop %s/%s: %s", self.bucket, key, removal_error)
+
+
+def _is_fatal(error: KafkaError) -> bool:
+    """librdkafka reports a fatal producer error as such, and fails what is queued with ``_FATAL``."""
+    return error.fatal() or error.code() == KafkaError._FATAL
 
 
 def archive_bucket_name(value: Optional[str]) -> str:

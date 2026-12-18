@@ -11,7 +11,7 @@ in general: [writing an app](https://github.com/gaeco-ekkodale/gaeco/tree/main/d
                                 │      └── state topics of the assigned use cases, guidelines,
                                 ▼          ontologies, use cases, access rights
    inbox ekkodale.gaeco.graph.inbox.app-ifc-importer ──► Event Router
-   ekkodale.gaeco.app-ifc-importer.public.files ──► IFClite, iLEEN, RoomBooking, …
+   ekkodale.gaeco.app-ifc-importer.public.files ──► IFClite, RoomBooking, …
 ```
 
 ## Parts

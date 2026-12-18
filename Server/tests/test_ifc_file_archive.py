@@ -80,7 +80,7 @@ def producer():
 
 @pytest.fixture
 def archive(s3, producer):
-    return IfcFileArchive(s3, BUCKET, producer, logging.getLogger("test"))
+    return IfcFileArchive(s3, BUCKET, lambda: producer, logging.getLogger("test"))
 
 
 async def publish(archive, name="model.ifc", etag=None):
@@ -137,6 +137,39 @@ async def test_unconfirmed_announcement_keeps_the_previous_version(archive, s3, 
         await publish(archive, "model-v2.ifc")
 
     assert list(s3.objects) == [(BUCKET, first.object_key)]
+
+
+def test_the_producer_is_created_on_first_use(s3, producer):
+    created = []
+    IfcFileArchive(s3, BUCKET, lambda: created.append(producer) or producer, logging.getLogger("test"))
+
+    assert created == []
+
+
+async def test_a_fatal_producer_is_replaced_and_the_message_sent_again(s3):
+    # A first start: the producer id is refused until the app's ACLs are granted.
+    broken, working = FakeProducer(), FakeProducer()
+    broken.error = KafkaError(KafkaError.CLUSTER_AUTHORIZATION_FAILED, "no ACLs yet", fatal=True)
+    producers = iter([broken, working])
+    archive = IfcFileArchive(s3, BUCKET, lambda: next(producers), logging.getLogger("test"))
+
+    await publish(archive)
+
+    assert len(working.sent) == 1
+    await publish(archive, "model-v2.ifc")
+    assert len(working.sent) == 2
+
+
+async def test_a_producer_that_keeps_failing_fatally_is_reported(s3):
+    def failing():
+        producer = FakeProducer()
+        producer.error = KafkaError(KafkaError._FATAL, "fatal")
+        return producer
+
+    archive = IfcFileArchive(s3, BUCKET, failing, logging.getLogger("test"))
+
+    with pytest.raises(IfcFileArchiveError):
+        await publish(archive)
 
 
 async def test_undelivered_message_counts_as_failure_but_keeps_the_object(archive, s3, producer):
@@ -298,3 +331,40 @@ def test_corrects_the_settings_of_an_existing_topic():
 
     assert ensure_topic(admin, logging.getLogger("test")) is False
     assert len(admin.altered) == 1
+
+
+FIELDS = dict(
+    import_source_id=UPLOAD,
+    use_case_id="uc-1",
+    building_node_id="building-1",
+    project_code="HQ",
+    trade="ARC",
+    file_name="model.ifc",
+)
+
+
+async def test_announce_latest_takes_a_version_stored_while_it_waited(archive, s3, producer):
+    s3.objects[(BUCKET, PREFIX + "1")] = ("ifc-temp", "model.ifc")
+    producer.error = KafkaError(KafkaError._TRANSPORT, "broker down")
+
+    async def sleep(_pause):
+        producer.error = None
+        s3.objects[(BUCKET, PREFIX + "2")] = ("ifc-temp", "model-v2.ifc")
+
+    assert await archive.announce_latest(sleep=sleep, **FIELDS)
+
+    assert producer.sent[-1][2]["ObjectKey"] == PREFIX + "2"
+    assert list(s3.objects) == [(BUCKET, PREFIX + "2")]
+
+
+async def test_announce_latest_skips_an_upload_deleted_while_it_waited(archive, s3, producer):
+    s3.objects[(BUCKET, PREFIX + "1")] = ("ifc-temp", "model.ifc")
+    producer.error = KafkaError(KafkaError._TRANSPORT, "broker down")
+
+    async def sleep(_pause):
+        producer.error = None
+        s3.objects.clear()
+
+    assert not await archive.announce_latest(sleep=sleep, **FIELDS)
+
+    assert len(producer.sent) == 1

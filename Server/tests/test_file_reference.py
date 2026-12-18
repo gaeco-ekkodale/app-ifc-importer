@@ -236,7 +236,7 @@ class TestArchive:
 
     @pytest.fixture
     def archive(self, kafka):
-        return IfcFileArchive(FakeS3(), "ifc-files", kafka, logging.getLogger("test"))
+        return IfcFileArchive(FakeS3(), "ifc-files", lambda: kafka, logging.getLogger("test"))
 
     async def test_announces_the_file_node_id(self, archive, kafka):
         stored = await archive.store(
@@ -307,7 +307,7 @@ class TestOntologyFiles:
 
         declared = classes["IfcFileResource"]
         assert declared.identifier == FILE_RESOURCE_CLASS
-        # The AdapterHost recognises digital resources by this word in the classification name.
+        # The class name marks the node as a digital resource.
         assert b"\"IFC File (DigitalResource)\"" in self.read("mont-ifcfile.guideline")
         assert set(declared.properties.values()) == set(reference().properties("node-1"))
 

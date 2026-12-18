@@ -17,8 +17,7 @@ published IFC file of one upload of the IFC importer, linked to the IfcProject o
 mont:isAbout. The importer writes one such node per upload (Server/src/file_reference.py); the
 identifiers below and there have to match. Viewer-neutral: nothing in it names a viewer, and the
 source format and element key scheme are values (sourceFormat=ifc, elementKeyScheme=ifc-globalid).
-Ids are UUIDv5, so the output is stable between runs. Same shape as the iLEEN generator
-(iLEEN repo, tools/MontIleen/generate_mont_ileen.py).
+Ids are UUIDv5, so the output is stable between runs.
 """
 
 import json
@@ -31,8 +30,7 @@ OUT = os.path.join(HERE, "..", "..", "_docker", "gaeco")
 MONT = "https://gaeco.ekkodale.com/ontology/mont#"
 CLASS_ID = MONT + "IfcFileResource"
 PROP_BASE = "https://gaeco.ekkodale.com/ontology/mont/IfcFileResource/"
-# The AdapterHost recognises digital resources by this word in the classification name
-# (useAutoSelectViewer.ts), like 'Tileset (DigitalResource)' of iLEEN.
+# The word in parentheses marks the class as a digital resource in its name.
 CLASS_NAME = "IFC File (DigitalResource)"
 NS = uuid.uuid5(uuid.NAMESPACE_URL, "https://gaeco.ekkodale.com/ontology/mont-ifcfile")
 
@@ -52,11 +50,11 @@ PROPERTIES = [
     ("etag", "ETag", False, "ETag of the current version of the file."),
     ("trade", "Trade", False, "Trade (Gewerk) the model was uploaded under, e.g. Architektur."),
     ("fileName", "File Name", True, "Name of the file as it was published."),
-    # Read by the AdapterHost by local name (extractPropertyValue): Format/FormatDetails select the
-    # viewer, Link is what the viewer gets - the node's own id, since it gets no node id otherwise.
-    ("Format", "Format", True, "MIME type for the AdapterHost viewer selection, application/x-step."),
-    ("FormatDetails", "Format Details", True, "File extension for the AdapterHost viewer selection, .ifc."),
-    ("Link", "Link", True, "urn:gaeco:file-reference:<node id> - the AdapterHost opens a resource only with a Link; viewers read the file reference's own id from it."),
+    # Matched by local name: Format/FormatDetails can select a viewer, Link carries the node's own
+    # id for a viewer that gets the properties but no node id.
+    ("Format", "Format", True, "MIME type a viewer can be selected by, application/x-step."),
+    ("FormatDetails", "Format Details", True, "File extension a viewer can be selected by, .ifc."),
+    ("Link", "Link", True, "urn:gaeco:file-reference:<node id> - viewers read the file reference's own id from it."),
 ]
 STORAGE_STRING = 4
 
@@ -144,8 +142,7 @@ def ttl():
         "# IFC importer extension of the mont document ontology (mont.ttl, CIDOC CRM / CRMdig).",
         "# Upload as its own ontology next to mont.ttl: the InstanceService expands domain x range per file,",
         "# so this file adds exactly IfcFileResource -isAbout-> IfcProject.",
-        "# The guideline names the class 'IFC File (DigitalResource)': the AdapterHost recognises digital",
-        "# resources by that word in the classification name.",
+        "# The guideline names the class 'IFC File (DigitalResource)', which marks it as a digital resource.",
         "",
         "<https://gaeco.ekkodale.com/ontology/mont-ifcfile>",
         "    a owl:Ontology ;",

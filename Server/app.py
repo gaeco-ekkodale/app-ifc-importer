@@ -330,7 +330,7 @@ for bucket in [IFC_TEMP_BUCKET_NAME, IFC_BUCKET_NAME, REPORT_BUCKET_NAME, IDS_BU
 ifc_archive = IfcFileArchive(
     s3_client,
     IFC_BUCKET_NAME,
-    Producer({
+    lambda: Producer({
         **KAFKA.login(),
         "enable.idempotence": True,
         "compression.type": "zstd",
@@ -361,9 +361,10 @@ async def keep_file_topic():
     if not created:
         return
 
+    # Read first: the announcements below may wait a long time and hold no connection.
+    announcements = []
     async with AsyncSessionLocal() as session:
-        sources = await get_import_sources(session)
-        for source in sources:
+        for source in await get_import_sources(session):
             stored = await ifc_archive.latest(
                 import_source_id=source.id,
                 use_case_id=source.use_case_id,
@@ -380,20 +381,22 @@ async def keep_file_topic():
                 project = await get_project_by_node(session, source.building_node_id, source.use_case_id)
             except AmbiguousBuildingCode:
                 project = None
-            try:
-                await ifc_archive.announce(
-                    stored,
-                    import_source_id=source.id,
-                    use_case_id=source.use_case_id,
-                    building_node_id=source.building_node_id,
-                    project_code=project.project_code if project else "",
-                    trade=source.trade or "",
-                    file_name=source.file_name,
-                    file_node_id=file_node_id,
-                )
-            except IfcFileArchiveError as error:
-                logger.error("Could not announce %s again: %s", source.file_name, error)
-    logger.info("Announced the files of %d upload(s) on the new %s.", len(sources), IfcFileArchive.TOPIC)
+            announcements.append(dict(
+                import_source_id=source.id,
+                use_case_id=source.use_case_id,
+                building_node_id=source.building_node_id,
+                project_code=project.project_code if project else "",
+                trade=source.trade or "",
+                file_name=source.file_name,
+                file_node_id=file_node_id,
+            ))
+
+    # Nothing else announces these again, so each is announced until the broker confirms.
+    announced = 0
+    for fields in announcements:
+        if await ifc_archive.announce_latest(**fields):
+            announced += 1
+    logger.info("Announced the files of %d upload(s) on the new %s.", announced, IfcFileArchive.TOPIC)
 
 # A temp object is dropped once its publish went through, and kept when the publish
 # failed so it can be retried without uploading again. What is never published - an

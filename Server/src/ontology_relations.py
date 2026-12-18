@@ -42,7 +42,7 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tupl
 
 _GAECO = "https://gaeco.ekkodale.com/ontology/"
 
-#: The properties of gaeco-ext's ``ifc4x3-gaeco-relations`` with the IFC
+#: The properties of the gaeco repository's ``ifc4x3-gaeco-relations`` with the IFC
 #: relationships they are derived from, as their ``rdfs:comment`` says. The
 #: ontology topic carries no comments.
 IFC_RELATIONSHIPS: Mapping[str, FrozenSet[str]] = {
